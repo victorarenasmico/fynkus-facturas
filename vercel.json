@@ -1,0 +1,11 @@
+{
+  "$schema": "https://openapi.vercel.sh/vercel.json",
+  "crons": [
+    { "path": "/api/procesar", "schedule": "0 6 * * *" }
+  ],
+  "functions": {
+    "api/procesar.py": {
+      "maxDuration": 60
+    }
+  }
+}

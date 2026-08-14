@@ -37,29 +37,18 @@ en tu ordenador, ya renombradas y listas para subir.
 7. **La aplicación nunca elimina ni mueve a la papelera ningún correo.**
    Solo lee adjuntos y añade etiquetas.
 
-La aplicación soporta dos formas de autenticarse con Gmail:
+La aplicación funciona en dos modos, elegidos automáticamente según las
+variables de entorno presentes — no hay que indicar ningún flag:
 
-- **Local (desarrollo)**: mediante los archivos `credentials.json` y
-  `token.json`, abriendo el navegador para el login la primera vez.
-- **Producción (Vercel u otro entorno serverless)**: mediante variables de
-  entorno (`GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET`, `GOOGLE_REFRESH_TOKEN`),
-  sin tocar ningún archivo. Ver la sección [Despliegue en
-  Vercel](#despliegue-en-vercel-producción) más abajo.
-
-> **Aviso importante sobre el paso 5 (guardar en el Escritorio).** Escribir
-> directamente en `~/Desktop/FACTURAS_SUBIR_FYNKUS` de tu ordenador solo
-> tiene sentido cuando el proceso corre **en tu propio ordenador**. Si
-> despliegas esta aplicación en Vercel, la función se ejecuta en un servidor
-> remoto y efímero: no tiene acceso a tu Escritorio, y cualquier archivo que
-> escriba en `/tmp` se pierde en cuanto termina la ejecución. La sección de
-> autenticación de este README ya está lista para Vercel, pero si quieres
-> ejecutar **todo el flujo** (incluida la descarga de PDFs) en Vercel,
-> necesitarás además cambiar `output_dir`/`state_file` por un almacenamiento
-> persistente accesible desde ahí (por ejemplo, Vercel Blob, S3 o Google
-> Drive) — dilo si quieres que lo prepare también. Mientras tanto, lo más
-> sencillo sigue siendo ejecutar la descarga real con `python run.py` en tu
-> propio ordenador (o programada con cron/Tarea programada), y usar Vercel
-> solo para lo que no dependa de escribir en el Escritorio.
+- **Local (desarrollo)**: autentica con Gmail mediante `credentials.json` +
+  `token.json` (abriendo el navegador la primera vez) y guarda las facturas
+  en `~/Desktop/FACTURAS_SUBIR_FYNKUS`.
+- **Producción (Vercel)**: autentica con Gmail mediante variables de entorno
+  (`GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET`, `GOOGLE_REFRESH_TOKEN`) y
+  guarda las facturas en **Vercel Blob**, sin tocar ningún archivo ni
+  depender de disco local. Se ejecuta mediante un Vercel Cron Job. Ver la
+  sección [Despliegue en Vercel](#despliegue-en-vercel-producción) más abajo
+  para la guía completa.
 
 ## Requisitos
 
@@ -111,11 +100,18 @@ tienen valores por defecto razonables (puedes dejarlos vacíos).
 
 En Vercel el sistema de archivos del proyecto es de solo lectura (salvo
 `/tmp`, que es temporal y no persiste entre invocaciones), así que no se
-puede depender de `credentials.json` ni de `token.json` para autenticar con
-Gmail. En su lugar, en producción la autenticación se hace enteramente con
-tres variables de entorno.
+puede depender de `credentials.json`/`token.json` para Gmail, ni de escribir
+directamente en `~/Desktop`. La aplicación resuelve ambas cosas:
 
-### Paso 1: genera el refresh token (una sola vez, en tu ordenador)
+- **Autenticación con Gmail** → variables de entorno (`GOOGLE_CLIENT_ID`,
+  `GOOGLE_CLIENT_SECRET`, `GOOGLE_REFRESH_TOKEN`), sin tocar disco.
+- **Guardado de facturas y del registro de duplicados** → **Vercel Blob**
+  en vez del Escritorio local.
+- **Ejecución periódica** → un **Vercel Cron Job** que llama al endpoint
+  `/api/procesar` (definido en `vercel.json`), que a su vez ejecuta el mismo
+  `Procesador` que usa `run.py` en local.
+
+### Paso 1: genera el refresh token de Gmail (una sola vez, en tu ordenador)
 
 1. Sigue la sección ["Credenciales de Google"](#1-credenciales-de-google-gmail-api)
    de arriba para obtener tu `credentials.json`.
@@ -136,36 +132,101 @@ tres variables de entorno.
    GOOGLE_REFRESH_TOKEN=1//0abcxyzDEF...
    ```
 
-### Paso 2: variables de entorno exactas que debes crear en Vercel
+### Paso 2: crea un Blob Store en Vercel
+
+1. En el [panel de Vercel](https://vercel.com/dashboard), abre tu proyecto →
+   pestaña **Storage** → **Create Database** → **Blob**.
+2. Conéctalo a este proyecto. Al conectarlo, Vercel añade automáticamente la
+   variable de entorno `BLOB_READ_WRITE_TOKEN` — no hace falta copiarla a
+   mano.
+
+### Paso 3: genera un `CRON_SECRET`
+
+Genera una cadena aleatoria larga, por ejemplo con:
+
+```bash
+openssl rand -hex 32
+```
+
+Esto evita que cualquiera con la URL del endpoint pueda disparar el análisis
+de tu correo (y gastar tus créditos de la API de Anthropic).
+
+### Paso 4: variables de entorno exactas que debes crear en Vercel
 
 En el proyecto de Vercel, ve a **Settings → Environment Variables** y crea:
 
 | Variable | Valor |
 |---|---|
-| `GOOGLE_CLIENT_ID` | El `client_id` impreso por el script (o el campo `client_id` de tu `credentials.json`). |
-| `GOOGLE_CLIENT_SECRET` | El `client_secret` impreso por el script. |
-| `GOOGLE_REFRESH_TOKEN` | El `refresh_token` impreso por el script. |
+| `GOOGLE_CLIENT_ID` | El `client_id` impreso por el script del paso 1. |
+| `GOOGLE_CLIENT_SECRET` | El `client_secret` impreso por el script del paso 1. |
+| `GOOGLE_REFRESH_TOKEN` | El `refresh_token` impreso por el script del paso 1. |
+| `BLOB_READ_WRITE_TOKEN` | La añade Vercel solo al conectar el Blob Store (paso 2); no la escribas a mano salvo que Vercel no la haya creado. |
+| `CRON_SECRET` | La cadena aleatoria generada en el paso 3. |
 | `ANTHROPIC_API_KEY` | Tu clave de la API de Anthropic. |
 | `ANTHROPIC_MODEL` | (Opcional) por defecto `claude-sonnet-5`. |
+| `BLOB_FOLDER` | (Opcional) carpeta dentro del Blob Store; por defecto `facturas`. |
 | `PROCESSED_LABEL` | (Opcional) por defecto `Fynkus/Procesado`. |
 | `INVOICE_LABEL` | (Opcional) por defecto `Fynkus/Facturas-Descargadas`. |
 | `MIN_ATTACHMENT_BYTES` | (Opcional) por defecto `8192`. |
 
-No definas `GOOGLE_CREDENTIALS_FILE` ni `GMAIL_TOKEN_FILE` en Vercel: solo
-se usan en el modo local por archivos, y no hace falta indicarlas aquí. En
-cuanto `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET` y `GOOGLE_REFRESH_TOKEN`
-estén las tres presentes, la aplicación las usa automáticamente y nunca
-intenta leer `credentials.json` ni `token.json`.
+No definas `GOOGLE_CREDENTIALS_FILE`, `GMAIL_TOKEN_FILE`, `OUTPUT_DIR` ni
+`STATE_FILE` en Vercel: solo aplican al modo local por archivos/disco. En
+cuanto `GOOGLE_CLIENT_ID` + `GOOGLE_CLIENT_SECRET` + `GOOGLE_REFRESH_TOKEN`
+están las tres presentes, la app autentica por entorno; en cuanto
+`BLOB_READ_WRITE_TOKEN` está presente, guarda en Vercel Blob. Ninguno de los
+dos casos toca el disco.
 
-No subas nunca `GOOGLE_CLIENT_SECRET` ni `GOOGLE_REFRESH_TOKEN` a git: dan
-acceso de lectura y etiquetado a la cuenta de Gmail configurada. Guárdalos
-únicamente como variables de entorno (en Vercel y en tu `.env` local, que ya
-está en `.gitignore`).
+No subas nunca `GOOGLE_CLIENT_SECRET`, `GOOGLE_REFRESH_TOKEN` ni
+`CRON_SECRET` a git: dan acceso de lectura/etiquetado a Gmail o permiten
+disparar el proceso. Guárdalos únicamente como variables de entorno (en
+Vercel y en tu `.env` local, que ya está en `.gitignore`).
 
 Si necesitas revocar el acceso en algún momento, ve a
 [myaccount.google.com/permissions](https://myaccount.google.com/permissions),
 quita el acceso de la app y genera un `refresh_token` nuevo con el script del
 paso 1.
+
+### Paso 5: despliega y comprueba el cron job
+
+Al desplegar (`vercel deploy` o vía Git), Vercel lee `vercel.json` y crea
+automáticamente el Cron Job que llama a `GET /api/procesar` según el
+`schedule` indicado (por defecto, todos los días a las 06:00 UTC — ajústalo
+editando `vercel.json`).
+
+Para probarlo manualmente sin esperar al cron:
+
+```bash
+curl -X POST "https://<tu-proyecto>.vercel.app/api/procesar?simular=true" \
+  -H "Authorization: Bearer <tu CRON_SECRET>"
+```
+
+Quita `?simular=true` cuando quieras que descargue de verdad. El endpoint
+admite los mismos parámetros que la CLI local (`desde`, `dias`,
+`max_mensajes`, `forzar`, `simular`, `confianza_minima`) como query params,
+y devuelve un JSON con el resumen de la ejecución.
+
+### Límites a tener en cuenta en Vercel
+
+- **Duración máxima de la función**: `vercel.json` fija `maxDuration: 60`
+  (el máximo del plan Hobby estándar). Si tienes muchos correos con
+  adjuntos pendientes, la primera ejecución puede no llegar a procesarlos
+  todos antes de agotar el tiempo — **esto es seguro**: como los correos ya
+  revisados quedan etiquetados en Gmail, la siguiente ejecución continúa
+  donde lo dejó la anterior, sin reprocesar nada. Si tu plan permite
+  duraciones mayores (Pro/Fluid Compute), sube `maxDuration` en
+  `vercel.json` y el límite `LIMITE_MENSAJES_POR_DEFECTO` en
+  `api/procesar.py` (o pásalo por `?max_mensajes=N`).
+- **Frecuencia del cron**: el plan Hobby de Vercel solo permite cron jobs
+  como mucho una vez al día; el plan Pro permite programaciones más
+  frecuentes (hasta cada minuto). Ajusta el `schedule` de `vercel.json` a lo
+  que permita tu plan.
+- **Visibilidad de los archivos**: por cómo funciona Vercel Blob en su modo
+  público (el único soportado por la librería que usamos), cualquiera que
+  conozca la URL exacta de un archivo puede descargarlo — no hay control de
+  acceso por usuario. Las URLs no son públicas ni están indexadas en
+  ningún sitio, pero tampoco son secretas: si te preocupa por tratarse de
+  facturas con datos de proveedores y comunidades, no compartas el dominio
+  del Blob Store ni lo enlaces desde páginas públicas.
 
 ## Uso
 
@@ -240,6 +301,10 @@ ejecute `run.py` con el intérprete de `.venv\Scripts\python.exe`.
   token de acceso nuevo a Google usando el `refresh_token`; no se escribe ni
   se cachea nada en disco. Esto es intencional y normal en un entorno
   serverless como Vercel.
+- El registro de adjuntos ya procesados (`state.json`) es una protección
+  extra contra duplicados; el mecanismo principal para no reprocesar
+  correos son las etiquetas de Gmail, que ya persisten correctamente tanto
+  en local como en Vercel.
 
 ## Estructura del proyecto
 
@@ -251,10 +316,14 @@ fynkus_facturas/
   image_utils.py        Apertura y conversión de imágenes (incl. HEIC)
   pdf_utils.py           División de PDFs con varias facturas
   file_naming.py         Nombres de archivo seguros y sin colisiones
-  state.py               Registro local de adjuntos ya procesados
-  processor.py            Orquestación de todo el flujo
-  cli.py                  Interfaz de línea de comandos
-run.py                    Punto de entrada rápido
+  storage.py              Dónde se guarda todo: disco local o Vercel Blob
+  state.py                Registro de adjuntos ya procesados (usa storage.py)
+  processor.py             Orquestación de todo el flujo
+  cli.py                   Interfaz de línea de comandos
+run.py                    Punto de entrada rápido (local)
+api/
+  procesar.py           Endpoint de Vercel Functions (producción)
+vercel.json             Configuración del Cron Job y de la función de Vercel
 scripts/
   obtener_refresh_token.py  Utilidad de un solo uso para configurar Vercel
 tests/                    Pruebas unitarias

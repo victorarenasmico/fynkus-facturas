@@ -10,3 +10,4 @@ state.json
 .fynkus_facturas/
 *.egg-info/
 .DS_Store
+.vercel/

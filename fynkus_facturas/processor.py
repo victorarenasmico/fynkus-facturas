@@ -6,8 +6,9 @@ import logging
 from datetime import date
 from typing import Optional
 
+from . import storage
 from .config import DIAS_REVISION_POR_DEFECTO, SETTINGS
-from .file_naming import construir_nombre, ruta_disponible
+from .file_naming import construir_nombre
 from .gmail_client import (
     add_label,
     download_attachment,
@@ -46,7 +47,7 @@ class Procesador:
         self.confianza_minima = confianza_minima
         self.limite_mensajes = limite_mensajes
         self.analyzer = InvoiceAnalyzer()
-        self.estado = Estado(SETTINGS.state_file)
+        self.estado = Estado()
         self.service = get_gmail_service()
         self.label_procesado = ensure_label(self.service, SETTINGS.processed_label)
         self.label_factura = ensure_label(self.service, SETTINGS.invoice_label)
@@ -129,9 +130,8 @@ class Procesador:
                 if self.simular:
                     logger.info("[SIMULACIÓN] Se guardaría: %s", nombre)
                 else:
-                    destino = ruta_disponible(SETTINGS.output_dir, nombre)
-                    destino.write_bytes(pdf_final)
-                    logger.info("Factura guardada: %s", destino)
+                    ubicacion = storage.guardar_factura(nombre, pdf_final)
+                    logger.info("Factura guardada: %s", ubicacion)
                 resumen["facturas_guardadas"] += 1
                 encontro_factura = True
 

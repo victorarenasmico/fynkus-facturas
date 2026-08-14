@@ -5,6 +5,12 @@ anthropic>=0.40.0
 pypdf>=4.3.0
 Pillow>=10.4.0
 python-dotenv>=1.0.1
+requests>=2.31.0
+
+# Almacenamiento en producción (Vercel). Si ejecutas la app solo en local
+# guardando en tu Escritorio, esta dependencia no llega a usarse, pero no
+# hace falta quitarla.
+vercel_blob>=0.1.4
 
 # Dependencia opcional: solo necesaria si vas a procesar fotos de facturas en
 # formato HEIC/HEIF (por ejemplo, fotos tomadas con un iPhone).

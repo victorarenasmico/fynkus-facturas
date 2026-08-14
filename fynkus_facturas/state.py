@@ -1,26 +1,20 @@
-"""Persistencia local para evitar volver a descargar la misma factura dos veces."""
+"""Registro en memoria de los adjuntos ya procesados, para evitar duplicados.
+
+La persistencia real (disco local o Vercel Blob) la resuelve el módulo
+`storage`; esta clase solo mantiene los datos en memoria durante una
+ejecución y sabe cuándo pedir que se guarden.
+"""
 from __future__ import annotations
 
-import json
-from pathlib import Path
+from . import storage
 
 
 class Estado:
-    def __init__(self, ruta: Path) -> None:
-        self._ruta = ruta
-        self._datos = self._cargar()
-
-    def _cargar(self) -> dict:
-        if self._ruta.exists():
-            try:
-                return json.loads(self._ruta.read_text(encoding="utf-8"))
-            except json.JSONDecodeError:
-                pass
-        return {"hashes_procesados": []}
+    def __init__(self) -> None:
+        self._datos = storage.cargar_estado()
 
     def guardar(self) -> None:
-        self._ruta.parent.mkdir(parents=True, exist_ok=True)
-        self._ruta.write_text(json.dumps(self._datos, indent=2, ensure_ascii=False), encoding="utf-8")
+        storage.guardar_estado(self._datos)
 
     def ya_procesado(self, hash_adjunto: str) -> bool:
         return hash_adjunto in self._datos.setdefault("hashes_procesados", [])
