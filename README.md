@@ -6,12 +6,14 @@ en tu ordenador, ya renombradas y listas para subir.
 
 ## ¿Qué hace exactamente?
 
-1. Recorre tus correos con adjuntos (todo el histórico, o solo los últimos
-   N días si lo prefieres).
+1. Recorre los correos con adjuntos que hayan entrado en la bandeja desde una
+   fecha concreta (`--desde`) o en los últimos N días (`--dias`). Si no se
+   indica nada, revisa **los últimos 7 días** por defecto.
 2. Para cada adjunto (PDF o imagen), usa Claude (IA de Anthropic) para
    comprobar si es una factura de verdad y, si lo es, extraer:
-   - **Proveedor**: quién emite la factura.
    - **Comunidad**: la comunidad de propietarios / cliente al que va dirigida.
+   - **Proveedor**: quién emite la factura.
+   - **Número de factura**: el identificador de la factura.
 3. Si un mismo PDF contiene **varias facturas distintas** (por ejemplo, un
    escaneo con varias facturas juntas), las separa en **archivos
    independientes**, uno por factura.
@@ -19,14 +21,21 @@ en tu ordenador, ya renombradas y listas para subir.
 5. Guarda cada factura en `~/Desktop/FACTURAS_SUBIR_FYNKUS` con el nombre:
 
    ```
-   NombreProveedor-NombreComunidad.pdf
+   Comunidad-Proveedor-NumeroFactura.pdf
    ```
 
-   Si ya existe un archivo con ese nombre, añade automáticamente `(2)`,
-   `(3)`, etc. para no sobrescribir nada.
+   Cada archivo tiene un nombre distinto porque comunidad, proveedor y
+   número de factura son distintos en cada caso. Si por cualquier motivo el
+   nombre resultante coincidiera con uno ya existente, se añade
+   automáticamente `(2)`, `(3)`, etc. para no sobrescribir nada.
 6. Marca en Gmail los correos ya revisados con la etiqueta
-   `Fynkus/Procesado` (y `Fynkus/Facturas-Descargadas` si se encontró alguna
-   factura), para no volver a analizarlos en la siguiente ejecución.
+   `Fynkus/Procesado`, y además con `Fynkus/Facturas-Descargadas` si se
+   encontró alguna factura en ese correo. **Los correos que ya tengan la
+   etiqueta `Fynkus/Facturas-Descargadas` no se vuelven a revisar nunca**,
+   ni siquiera con `--forzar`, para evitar descargar la misma factura dos
+   veces.
+7. **La aplicación nunca elimina ni mueve a la papelera ningún correo.**
+   Solo lee adjuntos y añade etiquetas.
 
 Esta aplicación está pensada para ejecutarse **en tu propio ordenador**
 (no en la nube), porque necesita escribir archivos en tu Escritorio y abrir
@@ -80,36 +89,46 @@ tienen valores por defecto razonables (puedes dejarlos vacíos).
 
 ## Uso
 
-Primera ejecución de prueba, limitada y en modo simulación (no descarga ni
-etiqueta nada, solo te dice qué haría):
+Primera ejecución de prueba, en modo simulación (no descarga ni etiqueta
+nada, solo te dice qué haría). Sin más opciones, revisa la última semana:
 
 ```bash
-python run.py --dias 30 --simular -v
+python run.py --simular -v
 ```
 
 Cuando estés conforme, ejecútalo "de verdad":
 
 ```bash
-python run.py --dias 30
-```
-
-Para revisar **todo el histórico de correo** (puede tardar y consumir más
-créditos de la API, ya que se analiza cada adjunto con Claude):
-
-```bash
 python run.py
 ```
 
-Las siguientes ejecuciones son incrementales: solo se revisan los correos
-nuevos que no tengan ya la etiqueta `Fynkus/Procesado`.
+Para revisar desde una fecha concreta de entrada en la bandeja (por ejemplo,
+desde que empezaste a usar esta aplicación, para no descargar facturas
+antiguas ya subidas a mano):
+
+```bash
+python run.py --desde 2026-01-01
+```
+
+Para revisar un número de días distinto al de por defecto (7):
+
+```bash
+python run.py --dias 30
+```
+
+Las siguientes ejecuciones son incrementales: los correos que ya tengan la
+etiqueta `Fynkus/Procesado` no se vuelven a analizar, y los que tengan
+`Fynkus/Facturas-Descargadas` no se revisan **nunca más**, aunque estén
+dentro del rango de fechas indicado.
 
 ### Opciones disponibles
 
 | Opción | Descripción |
 |---|---|
-| `--dias N` | Solo revisa correos de los últimos N días (por defecto: todo el histórico). |
+| `--desde AAAA-MM-DD` | Revisa los correos entrados en la bandeja desde esta fecha en adelante. Tiene prioridad sobre `--dias`. |
+| `--dias N` | Solo revisa correos de los últimos N días (por defecto: 7 si no se indica `--desde`). |
 | `--max-mensajes N` | Límite de correos a revisar en esta ejecución. |
-| `--forzar` | Vuelve a analizar correos y adjuntos aunque ya estén marcados/guardados. |
+| `--forzar` | Vuelve a analizar correos y adjuntos aunque ya estén marcados/guardados. **No afecta** a los correos con la etiqueta `Fynkus/Facturas-Descargadas`, que nunca se reprocesan. |
 | `--simular` | No descarga archivos ni etiqueta correos; solo muestra qué haría. |
 | `--confianza-minima {alta,media,baja}` | Nivel de confianza mínimo del modelo para guardar una factura (por defecto `media`). |
 | `-v`, `--verbose` | Muestra logs detallados. |
@@ -129,18 +148,14 @@ ejecute `run.py` con el intérprete de `.venv\Scripts\python.exe`.
 
 - Las fotos en formato **HEIC/HEIF** (típicas de iPhone) requieren una
   dependencia opcional: `pip install pillow-heif`.
-- El campo "comunidad" se extrae del texto de la factura (destinatario);
-  si una factura no indica claramente a qué comunidad va dirigida, revisa
-  el resultado — puede aparecer como `DESCONOCIDO`.
-- Por defecto, si un proveedor te envía facturas mensuales a la misma
-  comunidad, los archivos no se sobrescriben: se añade `(2)`, `(3)`, etc.
-  Si prefieres que el nombre incluya la fecha del día de descarga, activa
-  `INCLUIR_FECHA_EN_NOMBRE=true` en `.env`.
+- Los campos "comunidad", "proveedor" y "número de factura" se extraen del
+  texto de la factura; si alguno no aparece claramente en el documento,
+  puede llegar a aparecer como `DESCONOCIDO` o `SIN-NUMERO`.
 - La detección de facturas la hace un modelo de IA: revisa de vez en cuando
   la carpeta de destino para confirmar que no se ha colado ningún archivo
-  que no sea factura, o que no se haya asignado mal el proveedor/comunidad.
-- No se elimina ni modifica ningún correo; solo se añaden etiquetas y se
-  leen los adjuntos.
+  que no sea factura, o que no se haya asignado mal algún dato.
+- **No se elimina ni modifica ningún correo** bajo ninguna circunstancia;
+  solo se añaden etiquetas y se leen los adjuntos.
 
 ## Estructura del proyecto
 

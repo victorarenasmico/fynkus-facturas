@@ -3,22 +3,46 @@ from __future__ import annotations
 
 import argparse
 import logging
+from datetime import date
 
+from .config import DIAS_REVISION_POR_DEFECTO
 from .processor import Procesador
+
+
+def _fecha(valor: str) -> date:
+    try:
+        return date.fromisoformat(valor)
+    except ValueError as exc:
+        raise argparse.ArgumentTypeError(
+            f"Fecha inválida '{valor}'. Usa el formato AAAA-MM-DD, ej. 2026-08-01."
+        ) from exc
 
 
 def _parse_args() -> argparse.Namespace:
     parser = argparse.ArgumentParser(
         description=(
             "Revisa el correo de Gmail, detecta facturas en los adjuntos y las descarga en "
-            "FACTURAS_SUBIR_FYNKUS (Escritorio) renombradas como proveedor-comunidad."
+            "FACTURAS_SUBIR_FYNKUS (Escritorio) renombradas como comunidad-proveedor-numerofactura."
         )
+    )
+    parser.add_argument(
+        "--desde",
+        type=_fecha,
+        default=None,
+        metavar="AAAA-MM-DD",
+        help=(
+            "Revisa los correos entrados en la bandeja desde esta fecha en adelante. "
+            "Tiene prioridad sobre --dias."
+        ),
     )
     parser.add_argument(
         "--dias",
         type=int,
         default=None,
-        help="Solo revisar correos de los últimos N días (por defecto: todo el histórico).",
+        help=(
+            "Solo revisar correos de los últimos N días "
+            f"(por defecto: {DIAS_REVISION_POR_DEFECTO} si no se indica --desde)."
+        ),
     )
     parser.add_argument(
         "--max-mensajes",
@@ -53,6 +77,7 @@ def main() -> None:
         format="%(asctime)s [%(levelname)s] %(message)s",
     )
     procesador = Procesador(
+        desde=args.desde,
         dias=args.dias,
         forzar=args.forzar,
         simular=args.simular,

@@ -45,12 +45,27 @@ _HERRAMIENTA_EXTRACCION = {
                                 "factura (el destinatario que paga). Ej.: 'CP Avenida del Mar 12'."
                             ),
                         },
+                        "numero_factura": {
+                            "type": "string",
+                            "description": (
+                                "Número o identificador de la factura tal como aparece en el documento "
+                                "(ej. 'FA-2026-045'). Si el documento no muestra ningún número o "
+                                "identificador de factura, usa el texto 'SIN-NUMERO'."
+                            ),
+                        },
                         "confianza": {
                             "type": "string",
                             "enum": ["alta", "media", "baja"],
                         },
                     },
-                    "required": ["pagina_inicio", "pagina_fin", "proveedor", "comunidad", "confianza"],
+                    "required": [
+                        "pagina_inicio",
+                        "pagina_fin",
+                        "proveedor",
+                        "comunidad",
+                        "numero_factura",
+                        "confianza",
+                    ],
                 },
             }
         },
@@ -66,8 +81,8 @@ VARIAS facturas distintas (por ejemplo, si alguien escaneó varias facturas de p
 en un único PDF).
 
 Para cada factura que identifiques debes indicar el rango de páginas exacto que ocupa, el nombre del \
-PROVEEDOR (quien emite y cobra la factura) y el nombre de la COMUNIDAD o cliente al que va dirigida \
-(quien la recibe y paga). No confundas ambos roles.
+PROVEEDOR (quien emite y cobra la factura), el nombre de la COMUNIDAD o cliente al que va dirigida \
+(quien la recibe y paga) y su NÚMERO DE FACTURA. No confundas proveedor y comunidad.
 
 Ignora documentos que no sean facturas (presupuestos sin datos de cobro, publicidad, contratos, \
 albaranes sin importe, capturas de pantalla no relacionadas, firmas de correo, logotipos, etc.). \
@@ -83,6 +98,7 @@ class FacturaDetectada:
     pagina_fin: int
     proveedor: str
     comunidad: str
+    numero_factura: str
     confianza: str
 
 

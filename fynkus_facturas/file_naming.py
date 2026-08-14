@@ -4,7 +4,6 @@ from __future__ import annotations
 import re
 import unicodedata
 from pathlib import Path
-from typing import Optional
 
 _CARACTERES_INVALIDOS = re.compile(r'[\\/:*?"<>|]')
 _ESPACIOS_MULTIPLES = re.compile(r"\s+")
@@ -21,11 +20,9 @@ def sanitizar(texto: str, *, max_len: int = 80) -> str:
     return texto[:max_len].strip()
 
 
-def construir_nombre(proveedor: str, comunidad: str, extension: str, *, fecha: Optional[str] = None) -> str:
-    """Genera el nombre 'proveedor-comunidad.ext' (o con fecha añadida si se pide)."""
-    base = f"{sanitizar(proveedor)}-{sanitizar(comunidad)}"
-    if fecha:
-        base = f"{base}-{fecha}"
+def construir_nombre(comunidad: str, proveedor: str, numero_factura: str, extension: str) -> str:
+    """Genera el nombre 'comunidad-proveedor-numerofactura.ext'."""
+    base = f"{sanitizar(comunidad)}-{sanitizar(proveedor)}-{sanitizar(numero_factura)}"
     return f"{base}.{extension.lstrip('.')}"
 
 

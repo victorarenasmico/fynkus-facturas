@@ -28,11 +28,9 @@ def _entero_desde_env(nombre: str, por_defecto: int) -> int:
     return int(valor) if valor else por_defecto
 
 
-def _booleano_desde_env(nombre: str, por_defecto: bool) -> bool:
-    valor = os.getenv(nombre, "").strip().lower()
-    if not valor:
-        return por_defecto
-    return valor in ("1", "true", "si", "sí", "yes")
+# Si no se indica --desde ni --dias en la CLI, se revisan los correos de los
+# últimos N días (por defecto, la última semana).
+DIAS_REVISION_POR_DEFECTO = 7
 
 
 @dataclass(frozen=True)
@@ -46,7 +44,6 @@ class Settings:
     processed_label: str = os.getenv("PROCESSED_LABEL", "Fynkus/Procesado")
     invoice_label: str = os.getenv("INVOICE_LABEL", "Fynkus/Facturas-Descargadas")
     min_attachment_bytes: int = _entero_desde_env("MIN_ATTACHMENT_BYTES", 8 * 1024)
-    incluir_fecha_en_nombre: bool = _booleano_desde_env("INCLUIR_FECHA_EN_NOMBRE", False)
 
     # Alcance de Gmail necesario para leer correos y adjuntos, y para añadir etiquetas.
     SCOPES = ("https://www.googleapis.com/auth/gmail.modify",)

@@ -1,4 +1,9 @@
-"""Cliente de Gmail: autenticación OAuth y utilidades para leer mensajes y adjuntos."""
+"""Cliente de Gmail: autenticación OAuth y utilidades para leer mensajes y adjuntos.
+
+Este módulo solo LEE mensajes/adjuntos y AÑADE etiquetas. Deliberadamente no
+implementa ninguna operación de borrado o modificación del contenido de los
+correos (nunca se llama a `trash`, `delete` ni `batchDelete`).
+"""
 from __future__ import annotations
 
 import base64

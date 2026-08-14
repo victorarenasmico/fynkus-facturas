@@ -25,13 +25,13 @@ class TestSanitizar(unittest.TestCase):
 class TestConstruirNombre(unittest.TestCase):
     def test_formato_basico(self):
         self.assertEqual(
-            construir_nombre("Iberdrola", "CP Rosales 4", "pdf"),
-            "Iberdrola-CP Rosales 4.pdf",
+            construir_nombre("CP Rosales 4", "Iberdrola", "FA-2026-045", "pdf"),
+            "CP Rosales 4-Iberdrola-FA-2026-045.pdf",
         )
 
-    def test_con_fecha(self):
-        nombre = construir_nombre("Iberdrola", "CP Rosales 4", "pdf", fecha="2026-08-14")
-        self.assertEqual(nombre, "Iberdrola-CP Rosales 4-2026-08-14.pdf")
+    def test_numero_factura_con_barra(self):
+        nombre = construir_nombre("CP Rosales 4", "Iberdrola", "2026/045", "pdf")
+        self.assertEqual(nombre, "CP Rosales 4-Iberdrola-2026 045.pdf")
 
 
 class TestRutaDisponible(unittest.TestCase):

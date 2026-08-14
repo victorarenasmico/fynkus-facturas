@@ -6,7 +6,7 @@ import logging
 from datetime import date
 from typing import Optional
 
-from .config import SETTINGS
+from .config import DIAS_REVISION_POR_DEFECTO, SETTINGS
 from .file_naming import construir_nombre, ruta_disponible
 from .gmail_client import (
     add_label,
@@ -31,13 +31,16 @@ class Procesador:
     def __init__(
         self,
         *,
+        desde: Optional[date],
         dias: Optional[int],
         forzar: bool,
         simular: bool,
         confianza_minima: str,
         limite_mensajes: Optional[int],
     ) -> None:
-        self.dias = dias
+        self.desde = desde
+        # Si no se indica ni fecha ni número de días, se revisa la última semana.
+        self.dias = dias if (dias or desde) else DIAS_REVISION_POR_DEFECTO
         self.forzar = forzar
         self.simular = simular
         self.confianza_minima = confianza_minima
@@ -50,9 +53,13 @@ class Procesador:
 
     def _query(self) -> str:
         partes = ["has:attachment"]
+        # Las facturas ya descargadas NUNCA se vuelven a revisar, ni siquiera con --forzar.
+        partes.append(f'-label:"{SETTINGS.invoice_label}"')
         if not self.forzar:
             partes.append(f'-label:"{SETTINGS.processed_label}"')
-        if self.dias:
+        if self.desde:
+            partes.append(f"after:{self.desde.strftime('%Y/%m/%d')}")
+        elif self.dias:
             partes.append(f"newer_than:{self.dias}d")
         return " ".join(partes)
 
@@ -109,8 +116,6 @@ class Procesador:
                 self.estado.marcar_procesado(hash_adjunto)
                 continue
 
-            fecha = date.today().isoformat() if SETTINGS.incluir_fecha_en_nombre else None
-
             for factura in facturas_validas:
                 if tipo == "pdf":
                     total_paginas = contar_paginas(contenido)
@@ -120,7 +125,7 @@ class Procesador:
                 else:
                     pdf_final = imagen_a_pdf(contenido, adjunto.mime_type)
 
-                nombre = construir_nombre(factura.proveedor, factura.comunidad, "pdf", fecha=fecha)
+                nombre = construir_nombre(factura.comunidad, factura.proveedor, factura.numero_factura, "pdf")
                 if self.simular:
                     logger.info("[SIMULACIÓN] Se guardaría: %s", nombre)
                 else:
