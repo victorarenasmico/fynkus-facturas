@@ -47,7 +47,50 @@ def tipo_adjunto(mime_type: str, filename: str) -> Optional[str]:
     return None
 
 
+_GOOGLE_TOKEN_URI = "https://oauth2.googleapis.com/token"
+
+
 def get_gmail_service():
+    """Construye el cliente de Gmail autenticado.
+
+    En producción (Vercel u otro entorno serverless) las credenciales se leen
+    de variables de entorno y no se toca el disco en ningún momento — el
+    sistema de archivos de esas plataformas es efímero/de solo lectura, así
+    que depender de `credentials.json`/`token.json` no funcionaría ahí.
+
+    En desarrollo local, si no hay credenciales por variables de entorno, se
+    usa el flujo clásico basado en archivos (`credentials.json` + `token.json`)
+    para no tener que hacer el login por navegador en cada ejecución.
+    """
+    if SETTINGS.tiene_credenciales_por_entorno:
+        creds = _credenciales_desde_entorno()
+    else:
+        creds = _credenciales_desde_archivos()
+    return build("gmail", "v1", credentials=creds, cache_discovery=False)
+
+
+def _credenciales_desde_entorno() -> Credentials:
+    creds = Credentials(
+        token=None,
+        refresh_token=SETTINGS.google_refresh_token,
+        token_uri=_GOOGLE_TOKEN_URI,
+        client_id=SETTINGS.google_client_id,
+        client_secret=SETTINGS.google_client_secret,
+        scopes=list(SETTINGS.SCOPES),
+    )
+    try:
+        creds.refresh(Request())
+    except Exception as exc:
+        raise RuntimeError(
+            "No se pudo obtener un token de acceso de Gmail a partir de "
+            "GOOGLE_CLIENT_ID / GOOGLE_CLIENT_SECRET / GOOGLE_REFRESH_TOKEN. "
+            "Comprueba que las tres variables de entorno son correctas y que el "
+            "refresh token no ha sido revocado (habría que generarlo de nuevo)."
+        ) from exc
+    return creds
+
+
+def _credenciales_desde_archivos() -> Credentials:
     creds = None
     token_file = SETTINGS.gmail_token_file
     if token_file.exists():
@@ -59,7 +102,9 @@ def get_gmail_service():
             if not SETTINGS.google_credentials_file.exists():
                 raise FileNotFoundError(
                     "No se encontró el archivo de credenciales de Google en "
-                    f"'{SETTINGS.google_credentials_file}'. Consulta el README para obtenerlo."
+                    f"'{SETTINGS.google_credentials_file}', y tampoco hay credenciales "
+                    "configuradas por variables de entorno (GOOGLE_CLIENT_ID / "
+                    "GOOGLE_CLIENT_SECRET / GOOGLE_REFRESH_TOKEN). Consulta el README."
                 )
             flow = InstalledAppFlow.from_client_secrets_file(
                 str(SETTINGS.google_credentials_file), SETTINGS.SCOPES
@@ -67,7 +112,7 @@ def get_gmail_service():
             creds = flow.run_local_server(port=0)
         token_file.parent.mkdir(parents=True, exist_ok=True)
         token_file.write_text(creds.to_json(), encoding="utf-8")
-    return build("gmail", "v1", credentials=creds, cache_discovery=False)
+    return creds
 
 
 def ensure_label(service, name: str) -> str:

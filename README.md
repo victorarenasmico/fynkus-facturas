@@ -37,9 +37,29 @@ en tu ordenador, ya renombradas y listas para subir.
 7. **La aplicación nunca elimina ni mueve a la papelera ningún correo.**
    Solo lee adjuntos y añade etiquetas.
 
-Esta aplicación está pensada para ejecutarse **en tu propio ordenador**
-(no en la nube), porque necesita escribir archivos en tu Escritorio y abrir
-el navegador para iniciar sesión con tu cuenta de Google.
+La aplicación soporta dos formas de autenticarse con Gmail:
+
+- **Local (desarrollo)**: mediante los archivos `credentials.json` y
+  `token.json`, abriendo el navegador para el login la primera vez.
+- **Producción (Vercel u otro entorno serverless)**: mediante variables de
+  entorno (`GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET`, `GOOGLE_REFRESH_TOKEN`),
+  sin tocar ningún archivo. Ver la sección [Despliegue en
+  Vercel](#despliegue-en-vercel-producción) más abajo.
+
+> **Aviso importante sobre el paso 5 (guardar en el Escritorio).** Escribir
+> directamente en `~/Desktop/FACTURAS_SUBIR_FYNKUS` de tu ordenador solo
+> tiene sentido cuando el proceso corre **en tu propio ordenador**. Si
+> despliegas esta aplicación en Vercel, la función se ejecuta en un servidor
+> remoto y efímero: no tiene acceso a tu Escritorio, y cualquier archivo que
+> escriba en `/tmp` se pierde en cuanto termina la ejecución. La sección de
+> autenticación de este README ya está lista para Vercel, pero si quieres
+> ejecutar **todo el flujo** (incluida la descarga de PDFs) en Vercel,
+> necesitarás además cambiar `output_dir`/`state_file` por un almacenamiento
+> persistente accesible desde ahí (por ejemplo, Vercel Blob, S3 o Google
+> Drive) — dilo si quieres que lo prepare también. Mientras tanto, lo más
+> sencillo sigue siendo ejecutar la descarga real con `python run.py` en tu
+> propio ordenador (o programada con cron/Tarea programada), y usar Vercel
+> solo para lo que no dependa de escribir en el Escritorio.
 
 ## Requisitos
 
@@ -86,6 +106,66 @@ cp .env.example .env
 
 Edita `.env` y rellena al menos `ANTHROPIC_API_KEY`. El resto de valores
 tienen valores por defecto razonables (puedes dejarlos vacíos).
+
+## Despliegue en Vercel (producción)
+
+En Vercel el sistema de archivos del proyecto es de solo lectura (salvo
+`/tmp`, que es temporal y no persiste entre invocaciones), así que no se
+puede depender de `credentials.json` ni de `token.json` para autenticar con
+Gmail. En su lugar, en producción la autenticación se hace enteramente con
+tres variables de entorno.
+
+### Paso 1: genera el refresh token (una sola vez, en tu ordenador)
+
+1. Sigue la sección ["Credenciales de Google"](#1-credenciales-de-google-gmail-api)
+   de arriba para obtener tu `credentials.json`.
+2. Con las dependencias instaladas (`pip install -r requirements.txt`),
+   ejecuta:
+
+   ```bash
+   python scripts/obtener_refresh_token.py
+   ```
+
+3. Se abrirá el navegador para que inicies sesión con la cuenta de Gmail que
+   quieras que use la aplicación en producción. Al terminar, el script
+   imprime algo así:
+
+   ```
+   GOOGLE_CLIENT_ID=1234567890-abcxyz.apps.googleusercontent.com
+   GOOGLE_CLIENT_SECRET=GOCSPX-xxxxxxxxxxxxxxxxxxxx
+   GOOGLE_REFRESH_TOKEN=1//0abcxyzDEF...
+   ```
+
+### Paso 2: variables de entorno exactas que debes crear en Vercel
+
+En el proyecto de Vercel, ve a **Settings → Environment Variables** y crea:
+
+| Variable | Valor |
+|---|---|
+| `GOOGLE_CLIENT_ID` | El `client_id` impreso por el script (o el campo `client_id` de tu `credentials.json`). |
+| `GOOGLE_CLIENT_SECRET` | El `client_secret` impreso por el script. |
+| `GOOGLE_REFRESH_TOKEN` | El `refresh_token` impreso por el script. |
+| `ANTHROPIC_API_KEY` | Tu clave de la API de Anthropic. |
+| `ANTHROPIC_MODEL` | (Opcional) por defecto `claude-sonnet-5`. |
+| `PROCESSED_LABEL` | (Opcional) por defecto `Fynkus/Procesado`. |
+| `INVOICE_LABEL` | (Opcional) por defecto `Fynkus/Facturas-Descargadas`. |
+| `MIN_ATTACHMENT_BYTES` | (Opcional) por defecto `8192`. |
+
+No definas `GOOGLE_CREDENTIALS_FILE` ni `GMAIL_TOKEN_FILE` en Vercel: solo
+se usan en el modo local por archivos, y no hace falta indicarlas aquí. En
+cuanto `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET` y `GOOGLE_REFRESH_TOKEN`
+estén las tres presentes, la aplicación las usa automáticamente y nunca
+intenta leer `credentials.json` ni `token.json`.
+
+No subas nunca `GOOGLE_CLIENT_SECRET` ni `GOOGLE_REFRESH_TOKEN` a git: dan
+acceso de lectura y etiquetado a la cuenta de Gmail configurada. Guárdalos
+únicamente como variables de entorno (en Vercel y en tu `.env` local, que ya
+está en `.gitignore`).
+
+Si necesitas revocar el acceso en algún momento, ve a
+[myaccount.google.com/permissions](https://myaccount.google.com/permissions),
+quita el acceso de la app y genera un `refresh_token` nuevo con el script del
+paso 1.
 
 ## Uso
 
@@ -156,13 +236,17 @@ ejecute `run.py` con el intérprete de `.venv\Scripts\python.exe`.
   que no sea factura, o que no se haya asignado mal algún dato.
 - **No se elimina ni modifica ningún correo** bajo ninguna circunstancia;
   solo se añaden etiquetas y se leen los adjuntos.
+- En modo producción (variables de entorno), cada ejecución solicita un
+  token de acceso nuevo a Google usando el `refresh_token`; no se escribe ni
+  se cachea nada en disco. Esto es intencional y normal en un entorno
+  serverless como Vercel.
 
 ## Estructura del proyecto
 
 ```
 fynkus_facturas/
   config.py            Configuración (variables de entorno)
-  gmail_client.py       Autenticación y lectura de Gmail
+  gmail_client.py       Autenticación (por entorno o por archivos) y lectura de Gmail
   invoice_analyzer.py    Detección/extracción de facturas con Claude
   image_utils.py        Apertura y conversión de imágenes (incl. HEIC)
   pdf_utils.py           División de PDFs con varias facturas
@@ -171,5 +255,7 @@ fynkus_facturas/
   processor.py            Orquestación de todo el flujo
   cli.py                  Interfaz de línea de comandos
 run.py                    Punto de entrada rápido
+scripts/
+  obtener_refresh_token.py  Utilidad de un solo uso para configurar Vercel
 tests/                    Pruebas unitarias
 ```
